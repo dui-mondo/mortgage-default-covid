@@ -1,6 +1,6 @@
 # Mortgage Default Under COVID Stress (ongoing project)
 
-> 🚧 **Work in progress.** The default analysis is done. Loss modeling and out-of-time validation are next (see [Roadmap](#roadmap)).
+> 🚧 **Work in progress.** The default analysis is done. Loss modeling is next (see [Roadmap](#roadmap)).
 
 Which pre-COVID mortgages went bad once COVID hit, and how much was lost? This project uses Freddie Mac's loan-level Credit Risk Transfer data to model **probability of default under economic stress**, the first building block of the expected-loss estimate mortgage insurers price on:
 
@@ -8,6 +8,7 @@ Which pre-COVID mortgages went bad once COVID hit, and how much was lost? This p
 Expected loss = Probability of default × Loss given default × Exposure
 ```
 
+**Slides:** [methodology deck (PDF)](docs/methodology_deck.pdf), 13 slides walking through the data, method and findings in plain language.
 
 ## The Study
 
@@ -54,6 +55,7 @@ Also used:
 - **Do the groups differ? (Section 10)** Classic significance tests comparing defaulters, late payers and forbearance borrowers with steady payers.
 - **How strong is each trait, and where does risk jump? (Section 11)** The standard credit-risk toolkit insurers use: a strength score per trait, default rates by bucket, and two-trait risk grids.
 - **What matters with everything held fixed? (Section 12)** One logistic regression with all traits at once, plus a check of whether credit score should stay in the model.
+- **Does it hold up on later years? (Notebook 02)** Both models trained on 2020-21 defaults, then tested on loans still current in Feb 2021 (defaults Mar 2021 to Feb 2022) and Dec 2021 (defaults in 2022).
 
 **Why Section 11 was added.** The significance tests in Section 10 were the first approach and stay in, since they're the only place that compares all three struggling groups. But with 136k loans almost any difference comes out "significant", so they can't say how *useful* a trait is. They also can't show where risk jumps or when two risks stack up. Section 11 fills those gaps.
 
@@ -68,10 +70,11 @@ Full reasoning, including what was tried and corrected along the way: [`docs/tho
 - **Credit score earns its place.** Taking it out cuts the tree model's ability to find defaulters by about **30%** and hides the two-borrower effect.
 - **States differed because of jobs, not house prices.** House prices rose **19% to 60%** almost everywhere and didn't line up with which states struggled. States with high unemployment through the COVID year had more relief and more defaults. Unemployment *before* COVID didn't predict which states would be hit.
 - **Equity didn't matter in this period.** Down payment size made no difference, since rising prices left nearly everyone with equity.
+- **The ranking holds on later years; the default level doesn't.** Tested on 2021-22 and 2022, the regression still ranks well (ROC-AUC **0.70-0.71**), and its riskiest fifth defaults **~8-9×** as often as its safest. But for Mar 2021 to Feb 2022 it predicted **0.63%** defaults vs **0.34%** actual, so the base rate needs re-anchoring before pricing. The tree model overfits (0.82 in training, 0.67-0.69 on later years).
 
 ## Limitations
 
-- **Modest predictive power.** Tested on loans they never saw, the models rank a defaulter above a payer about **66% to 71%** of the time. Useful, but far from perfect.
+- **Modest predictive power.** Tested on loans they never saw, the models rank a defaulter above a payer about **66% to 71%** of the time. Useful, but far from perfect. The later-year tests mostly follow the same borrowers a year or two on, not a new group of loans.
 - **Sparse losses.** Freddie Mac's actual-loss field is empty for 2020-22, so loss is estimated from cost fields.
 - **One stress event.** COVID was a job-loss shock with heavy government relief; a house-price crash may behave differently.
 - **State comparisons are coarse.** 44 states is a small sample, and state house prices aren't weighted by loan count.
@@ -80,7 +83,7 @@ Full reasoning, including what was tried and corrected along the way: [`docs/tho
 
 - [x] Add state unemployment to test the job-loss explanation
 - [x] Check whether credit score should stay in the model (it should)
-- [ ] Out-of-time validation: test on a later period the model never saw
+- [x] Out-of-time validation: test on a later period the model never saw
 - [ ] Loss-given-default model, then expected loss per loan
 
 ## Run it
@@ -91,7 +94,7 @@ pip install -r requirements.txt
 python load_lld.py data/raw data/processed/loans_monthly.parquet
 python pull_bls_unemployment.py   # optional: refresh the state unemployment data
 
-# 2. Open notebooks/01_explore_data.ipynb and run all cells
+# 2. Open notebooks/01_explore_data.ipynb and run all cells, then notebooks/02_out_of_time_validation.ipynb
 ```
 
 Raw and processed loan data are not included in this repo. Download them from Freddie Mac Clarity.
@@ -102,6 +105,8 @@ Raw and processed loan data are not included in this repo. Download them from Fr
 load_lld.py                       one-time script: combines the downloaded monthly files into one table
 pull_bls_unemployment.py          pulls monthly state unemployment rates from BLS
 notebooks/01_explore_data.ipynb   exploration, tests and models
+notebooks/02_out_of_time_validation.ipynb   tests the models on later years
+docs/methodology_deck.pdf         slides: data, method and findings
 docs/thought_process.md           the reasoning behind each step
 docs/bls_state_unemployment.md    notes on the unemployment data
 docs/loans_monthly.md             column reference for the processed table
