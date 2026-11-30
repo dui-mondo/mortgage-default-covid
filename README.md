@@ -29,9 +29,7 @@ Freddie Mac **STACR** reference pools, downloaded from [Clarity](https://clarity
 
 Result: **5,909,750 loan-month rows, 168,850 loans, 35 months.** Completeness check: every monthly file lists every loan in its deal (86,883 for HQA1, 81,967 for HQA2). This caught one truncated download (315 loans missing), which was replaced.
 
-Also used:
-- [FHFA House Price Index](https://www.fhfa.gov/data/hpi) by 3-digit ZIP, plus a ZIP3-to-state map (both in `data/`).
-- [BLS Local Area Unemployment Statistics (LAUS)](https://www.bls.gov/lau/) monthly state unemployment rates, seasonally adjusted (2018–2022, all 50 states + DC + PR, pulled from the BLS Public Data API v1 via [`pull_bls_unemployment.py`](pull_bls_unemployment.py) into `data/bls_state_unemployment.csv`).
+Also used: the [FHFA House Price Index](https://www.fhfa.gov/data/hpi) by 3-digit ZIP, plus a ZIP3-to-state map (both in `data/`).
 
 ## Method
 
@@ -51,30 +49,18 @@ Also used:
 - **Consistency:** an insurer prices at origination, so every section answers the same question: what could have been known on day one?
 - **A fair comparison:** the refreshed score largely reflects how consistently a borrower paid *before* COVID. Steady payers score high almost by definition, so comparing groups on it partly restates the outcome instead of explaining it. (It isn't time leakage: the value is from Feb 2020, before the outcome window.)
 
-**5. Four lenses (in notebook order).**
-- **Permutation importance (Section 9):** gradient-boosted trees trained on HQA1, tested on HQA2, scored on PR-AUC because defaults are rare.
-- **Significance tests (Section 10):** Mann-Whitney U (numeric) and chi-square (categorical), Bonferroni-corrected, with effect sizes. Compares all three struggling groups (defaulted, 90+ late, forbearance) against loans that paid normally.
-- **Credit-risk diagnostics (Section 11):** the standard tools credit-risk teams use before building a scorecard. Weight of Evidence (WoE), Information Value (IV), observed default-rate curves with 95% Wilson confidence intervals, and 2D risk grids (`fico` × `dti`, `fico` × `orig_upb`, `fico` × borrower count).
-- **Logistic regression (Section 12):** one multivariate model with all origination features at once, odds ratios per 1 standard deviation.
-
-**Why Section 11 was added after the significance tests.** Section 10 was the first approach. It shows formal hypothesis testing and is the only place that compares forbearance borrowers with true defaulters, so it stays. But for pricing mortgage insurance on 136k loans it leaves three gaps:
-
-1. **p-values shrink just because the sample is big.** With 136k loans, even tiny, useless differences come out "significant", so a p-value says little about how *useful* a feature is. Information Value grades predictive strength on a fixed scale (`<0.02` useless, `0.02-0.10` weak, `0.10-0.30` medium, `0.30-0.50` strong, `>0.50` check for leakage) that doesn't inflate with sample size.
-2. **One rank statistic hides *where* risk jumps.** Mann-Whitney says "defaulters have lower FICO" but not that risk spikes below 700. Default-rate curves by bucket show cliffs, J-shapes and flat lines directly.
-3. **One-feature tests can't show risks stacking up.** A borrower with low FICO *and* high DTI can be far riskier than either trait suggests alone. 2D grids show those danger corners.
-
-WoE and IV are also what mortgage insurers and lenders use day to day, so Section 11 speaks the industry's language before the regression in Section 12.
+**5. Three lenses.**
+- **Significance tests:** Mann-Whitney (numeric) and chi-square (categorical), Bonferroni-corrected, with effect sizes.
+- **Permutation importance:** gradient-boosted trees trained on HQA1, tested on HQA2, scored on PR-AUC because defaults are rare.
+- **Logistic regression:** one model with all features, odds ratios per 1 standard deviation.
 
 ## Findings so far
 
 - **Income resilience is the strongest signal.** Two borrowers vs one: **OR 1.89**. Higher debt-to-income (**OR 0.77** per ~8 points) and larger loans (**OR 0.77** per ~$108k) lower the odds of paying.
-- **Origination credit score is close behind:** **OR 1.77 per ~41 points**, the top feature in the tree model, and the only strong standalone predictor by Information Value (**IV 0.35**, followed by rate **0.17**, DTI **0.12**, and state **0.11**).
-- **Risk isn't a straight line.** FICO has a cliff below 700 (default rate **0.30%** at 780+ up to **2.35%** under 660, about **8×**). Loan size is J-shaped: loans under $150k (**0.66%**) default more than $150-200k (**0.48%**), then risk climbs above $300k (**1.12%** at $400k+). DTI rises to **0.90%** at 41-45 and then flattens. LTV is flat (**IV 0.01**).
-- **Risk compounds in 2D corners:** `fico` × `dti` spans **21×** (**0.13%** for 780+ / DTI ≤ 30 vs **2.71%** for <660 / DTI 37–42) and `fico` × `orig_upb` peaks at **3.92%** for <660 FICO with $300k–400k loans.
-- **Why single borrowers look weak alone but lead the regression.** On its own, borrower count is weak (**IV 0.03**), because single borrowers are overrepresented among 780+ FICO loans, which hides their risk. Inside every FICO band, single borrowers default **1.3× to 2.2×** more (e.g. 740-779: **0.54%** vs **0.25%**). Once FICO is held fixed, as in the regression, two borrowers becomes the top odds ratio.
+- **Origination credit score is close behind:** **OR 1.77 per ~41 points**, and the top feature in the tree model.
 - **Rate carries extra risk.** At the same credit score, a higher original rate leans toward default (**OR 0.86** per 0.3 points).
 - **Equity didn't matter in this period.** LTV, loan age, channel, property type, occupancy and purpose were not significant.
-- **House prices don't explain state differences—local job losses do.** State house-price changes show no link to relief or default rates (Spearman rho -0.15 to 0.23, all n.s.; prices rose +19% to +60% through 2022). By contrast, **sustained COVID-year unemployment** (Mar 2020–Feb 2021 average, BLS LAUS) strongly tracks both **relief % (rho = 0.56, p < 0.001)** and **default % (rho = 0.56, p < 0.001)** across the 44 states with 300+ loans. Duration mattered more than a one-month spike (peak jump: rho = 0.44, p = 0.002 for default; rho = 0.17, n.s. for relief), and **pre-COVID unemployment (Feb 2020) did not predict** which states were hit (rho 0.18–0.24, n.s.).
+- **House prices don't explain state differences.** State price change vs relief and default rates: Spearman rho -0.15 to 0.23, none significant (44 states). Prices rose +19% to +60% from 2019 Q4 to 2022 Q4, so nearly everyone kept equity.
 
 ## Limitations
 
@@ -85,7 +71,7 @@ WoE and IV are also what mortgage insurers and lenders use day to day, so Sectio
 
 ## Roadmap
 
-- [x] Add state unemployment (BLS) to test the job-loss explanation — sustained COVID-year unemployment strongly tracks state relief and default rates (rho = 0.56, p < 0.001)
+- [ ] Add state unemployment (BLS) to test the job-loss explanation
 - [ ] Out-of-time validation: test on a later period the model never saw (train-on-HQA1 / test-on-HQA2 is already done in the tree model)
 - [ ] Loss-given-default model, then expected loss per loan
 
@@ -105,8 +91,7 @@ Raw and processed loan data are not included in this repo. Download them from Fr
 
 ```
 load_lld.py                       one-time script: combines the downloaded monthly files into one table
-pull_bls_unemployment.py          pulls 2018-2022 monthly state unemployment rates from the BLS LAUS API
 notebooks/01_explore_data.ipynb   exploration, tests and models
 docs/loans_monthly.md             column reference for the processed table
-data/                             house price index, ZIP3 -> state map, and BLS state unemployment rates
+data/                             house price index and ZIP3 -> state map
 ```
